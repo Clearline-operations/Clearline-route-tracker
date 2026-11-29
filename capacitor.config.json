@@ -6,6 +6,10 @@
     "androidScheme": "https"
   },
   "plugins": {
-    "BackgroundGeolocation": {}
+    "BackgroundGeolocation": {},
+    "LiveUpdate": {
+      "autoUpdateStrategy": "background",
+      "readyTimeout": 10000
+    }
   }
 }
