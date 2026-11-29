@@ -630,9 +630,13 @@
     container.innerHTML = data.map(row => {
       const isLocked = Boolean(row.device_id);
       const dateStr = new Date(row.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-      const statusBadge = isLocked
-        ? `<span class="pill claimed">🔒 Locked to Phone</span>`
-        : `<span class="pill">Unclaimed</span>`;
+const isSuspended = row.status === "revoked";
+      const statusBadge = isSuspended
+        ? `<span class="pill" style="background:rgba(239,68,68,0.18); color:#fca5a5;">⛔ Suspended</span>`
+        : (isLocked
+            ? `<span class="pill claimed">🔒 Locked to Phone</span>`
+            : `<span class="pill">Unclaimed</span>`);
+      const toggleLabel = isSuspended ? "Reactivate" : "Suspend";
       const copyPayload = `${baseUrl}?key=${row.key_code}`;
 
       return `
@@ -648,13 +652,23 @@
               ${isLocked ? " • Device: " + escapeHtml(row.device_id.slice(0, 12)) + "..." : ""}
             </div>
           </div>
-          <div style="display:flex; gap:6px;">
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button class="icon-btn" title="${toggleLabel} Key" onclick="toggleKeyStatus('${row.key_code}', '${row.status || "active"}')">${isSuspended ? "▶" : "⏸"}</button>
             <button class="icon-btn" title="Copy Link" onclick="copySingleLink('${copyPayload}', '${row.key_code}')">📋</button>
             <button class="icon-btn del" title="Delete Key" onclick="deleteKey('${row.key_code}')">✕</button>
           </div>
         </div>
       `;
     }).join("");
+  }
+
+  async function toggleKeyStatus(code, currentStatus) {
+    const nextStatus = currentStatus === "revoked" ? "active" : "revoked";
+    const actionWord = nextStatus === "revoked" ? "suspend" : "reactivate";
+    if (!confirm(`Are you sure you want to ${actionWord} key ${code}?`)) return;
+    await db.from("device_keys").update({ status: nextStatus }).eq("key_code", code);
+    await loadKeysFromSupabase();
+    showAlert("sellAlert", `Key ${code} is now ${nextStatus === "revoked" ? "suspended" : "active"}.`);
   }
 
   async function copySingleLink(link, code) {
