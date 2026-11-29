@@ -1,9 +1,12 @@
-name: Build ClearLine Android APK
+name: Build ClearLine Android APK & OTA Bundle
 
 on:
   workflow_dispatch:
   push:
     branches: [ "main" ]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -23,19 +26,20 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
-      - name: Install dependencies and add Android platform
+      - name: Install dependencies and sync Android platform
         run: |
           npm install
           npx cap add android || true
           npx cap sync android
 
-      - name: Ensure location permissions in AndroidManifest.xml
+      - name: Ensure location & internet permissions in AndroidManifest.xml
         run: |
           node -e '
             const fs = require("fs");
             const p = "android/app/src/main/AndroidManifest.xml";
             let xml = fs.readFileSync(p, "utf8");
             const perms = [
+              "android.permission.INTERNET",
               "android.permission.ACCESS_FINE_LOCATION",
               "android.permission.ACCESS_COARSE_LOCATION",
               "android.permission.ACCESS_BACKGROUND_LOCATION",
@@ -52,14 +56,71 @@ jobs:
             }
           '
 
-      - name: Build Debug APK
+      - name: Auto-increment versionCode & versionName
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/build.gradle";
+            let gradle = fs.readFileSync(p, "utf8");
+            const runNum = process.env.GITHUB_RUN_NUMBER || "1";
+            gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${runNum}`);
+            gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "1.0.${runNum}"`);
+            fs.writeFileSync(p, gradle, "utf8");
+          '
+
+      - name: Prepare permanent signing keystore
+        run: |
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > android/app/clearline-release.keystore
+          else
+            keytool -genkey -v -keystore android/app/clearline-release.keystore \
+              -alias clearline -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass ClearLine2026! -keypass ClearLine2026! \
+              -dname "CN=ClearLine Operations, OU=Mobile, O=ClearLine Operations, L=Spartanburg, S=SC, C=US"
+            mkdir -p keystore-backup
+            cp android/app/clearline-release.keystore keystore-backup/
+            base64 -w 0 android/app/clearline-release.keystore > keystore-backup/KEYSTORE_BASE64.txt
+          fi
+
+      - name: Backup generated keystore if not yet saved in Secrets
+        if: ${{ secrets.KEYSTORE_BASE64 == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: signing-keystore-backup
+          path: keystore-backup/
+
+      - name: Build Signed Release APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          STORE_PASS="${{ secrets.KEYSTORE_PASSWORD }}"
+          KEY_ALIAS_VAL="${{ secrets.KEY_ALIAS }}"
+          KEY_PASS="${{ secrets.KEY_PASSWORD }}"
+          if [ -z "$STORE_PASS" ]; then STORE_PASS="ClearLine2026!"; fi
+          if [ -z "$KEY_ALIAS_VAL" ]; then KEY_ALIAS_VAL="clearline"; fi
+          if [ -z "$KEY_PASS" ]; then KEY_PASS="ClearLine2026!"; fi
 
-      - name: Upload APK Artifact
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file=$(pwd)/app/clearline-release.keystore \
+            -Pandroid.injected.signing.store.password="$STORE_PASS" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS_VAL" \
+            -Pandroid.injected.signing.key.password="$KEY_PASS"
+
+      - name: Package OTA Web Bundle (www/)
+        run: |
+          cd www
+          zip -r ../live-update-bundle.zip .
+
+      - name: Publish OTA Web Bundle to GitHub Release (latest-web)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-web
+          name: ClearLine Live Web Update
+          files: live-update-bundle.zip
+          prerelease: false
+
+      - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
         with:
           name: clearline-android-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/release/app-release.apk
