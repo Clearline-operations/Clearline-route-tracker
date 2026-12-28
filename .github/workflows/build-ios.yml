@@ -16,12 +16,12 @@ jobs:
           node-version: "20"
 
       - name: Install dependencies & sync Capacitor iOS
-    run: |
-      npm install
-      if [ ! -d "ios" ]; then
-        npx cap add ios
-      fi
-      npx cap sync ios
+        run: |
+          npm install
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
 
       - name: Configure iOS Background Location
         run: |
