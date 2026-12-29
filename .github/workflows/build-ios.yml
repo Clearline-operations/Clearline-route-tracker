@@ -38,6 +38,7 @@ jobs:
         run: |
           CERT_PATH="$RUNNER_TEMP/cert.p12"
           PP_PATH="$RUNNER_TEMP/profile.mobileprovision"
+          PLIST_PATH="$RUNNER_TEMP/profile.plist"
           KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
 
           echo -n "$CERT_B64" | base64 --decode -o "$CERT_PATH"
@@ -50,8 +51,15 @@ jobs:
           security import "$CERT_PATH" -P "$CERT_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN"
           security list-keychain -d user -s "$KEYCHAIN"
 
+          security cms -D -i "$PP_PATH" > "$PLIST_PATH"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$PLIST_PATH")
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c "Print :Name" "$PLIST_PATH")
+
+          echo "PROVISIONING_PROFILE_UUID=$PROFILE_UUID" >> "$GITHUB_ENV"
+          echo "PROVISIONING_PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
+
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          cp "$PP_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/"
+          cp "$PP_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
 
       - name: Force Pod targets to automatic signing
         env:
@@ -82,11 +90,12 @@ jobs:
             -archivePath "$RUNNER_TEMP/ClearLine.xcarchive" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="Apple Distribution"
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE="$PROVISIONING_PROFILE_UUID"
 
       - name: Export IPA
         run: |
-          cat << 'EOF' > "$RUNNER_TEMP/ExportOptions.plist"
+          cat << EOF > "$RUNNER_TEMP/ExportOptions.plist"
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -100,7 +109,7 @@ jobs:
             <key>provisioningProfiles</key>
             <dict>
               <key>com.clearlineoperations.tracker</key>
-              <string>ClearLine App Store</string>
+              <string>${PROVISIONING_PROFILE_NAME}</string>
             </dict>
           </dict>
           </plist>
