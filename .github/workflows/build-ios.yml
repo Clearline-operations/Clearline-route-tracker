@@ -61,6 +61,18 @@ jobs:
           mkdir -p ~/.appstoreconnect/private_keys
           printf "%s\n" "$APP_STORE_CONNECT_P8" > ~/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8
           chmod 600 ~/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8
+          - name: Ensure App script phases run during archive
+     run: |
+      PBX="ios/App/App.xcodeproj/project.pbxproj"
+      ruby -e '
+        path = ENV["PBX"]
+        text = File.read(path)
+        text.gsub!(/(isa = PBXShellScriptBuildPhase;.*?)(shellScript = )/m) do
+          header, script = $1, $2
+          header.include?("alwaysOutOfDate") ? "#{header}#{script}" : "#{header}alwaysOutOfDate = 1;\n\t\t\t#{script}"
+        end
+        File.write(path, text)
+      '  
 
       - name: Build & Archive iOS App
         env:
