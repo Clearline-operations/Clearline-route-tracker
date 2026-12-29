@@ -15,74 +15,75 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Install dependencies & sync Capacitor iOS
+      - name: Install dependencies & sync Capacitor
         run: |
-          npm install
+          npm ci || npm install
           if [ ! -d "ios" ]; then
             npx cap add ios
           fi
           npx cap sync ios
 
-      - name: Configure iOS Background Location
+      - name: Enable iOS background location
         run: |
           PLIST="ios/App/App/Info.plist"
           /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes: string location" "$PLIST" 2>/dev/null || true
 
-      - name: Import Code Signing Certificate & Provisioning Profile
+      - name: Import signing cert & provisioning profile
         env:
-          BUILD_CERTIFICATE_BASE64: ${{ secrets.IOS_CERT_BASE64 }}
-          P12_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
-          BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          CERT_B64: ${{ secrets.IOS_CERT_BASE64 }}
+          CERT_PASS: ${{ secrets.IOS_CERT_PASSWORD }}
+          PP_B64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          KEYCHAIN_PASS: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: |
-          CERTIFICATE_PATH=$RUNNER_TEMP/build_certificate.p12
-          PP_PATH=$RUNNER_TEMP/build_pp.mobileprovision
-          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+          CERT_PATH="$RUNNER_TEMP/cert.p12"
+          PP_PATH="$RUNNER_TEMP/profile.mobileprovision"
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
 
-          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o "$CERTIFICATE_PATH"
-          echo -n "$BUILD_PROVISION_PROFILE_BASE64" | base64 --decode -o "$PP_PATH"
+          echo -n "$CERT_B64" | base64 --decode -o "$CERT_PATH"
+          echo -n "$PP_B64" | base64 --decode -o "$PP_PATH"
 
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
 
-          security import "$CERTIFICATE_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$CERT_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN"
 
-          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          cp "$PP_PATH" ~/Library/MobileDevice/Provisioning\ Profiles
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$PP_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/"
 
-      - name: Setup App Store Connect API Key
-        env:
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.KEY_ID }}
-          APP_STORE_CONNECT_P8: ${{ secrets.API_KEY }}
+      - name: Force Pod targets to automatic signing
         run: |
-          mkdir -p ~/.appstoreconnect/private_keys
-          printf "%s\n" "$APP_STORE_CONNECT_P8" > ~/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8
-          chmod 600 ~/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8
-          - name: Ensure App script phases run during archive
-     run: |
-      PBX="ios/App/App.xcodeproj/project.pbxproj"
-      ruby -e '
-        path = ENV["PBX"]
-        text = File.read(path)
-        text.gsub!(/(isa = PBXShellScriptBuildPhase;.*?)(shellScript = )/m) do
-          header, script = $1, $2
-          header.include?("alwaysOutOfDate") ? "#{header}#{script}" : "#{header}alwaysOutOfDate = 1;\n\t\t\t#{script}"
-        end
-        File.write(path, text)
-      '  
+          POD_PROJ="ios/App/Pods/Pods.xcodeproj/project.pbxproj"
+          if [ -f "$POD_PROJ" ]; then
+            ruby -e '
+              p = ENV["POD_PROJ"]
+              s = File.read(p)
+              s.gsub!(/PROVISIONING_PROFILE_SPECIFIER\s*=\s*[^;]+;/, "PROVISIONING_PROFILE_SPECIFIER = \"\";")
+              s.gsub!(/PROVISIONING_PROFILE\s*=\s*[^;]+;/, "")
+              s.gsub!(/CODE_SIGN_STYLE\s*=\s*Manual;/, "CODE_SIGN_STYLE = Automatic;")
+              File.write(p, s)
+            '
+          fi
 
-      - name: Build & Archive iOS App
+      - name: Archive iOS app
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -destination "generic/platform=iOS" -archivePath "$RUNNER_TEMP/ClearLine.xcarchive" DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" archive
+          xcodebuild archive \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/ClearLine.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Distribution"
 
       - name: Export IPA
         run: |
-          cat << EOF > "$RUNNER_TEMP/ExportOptions.plist"
+          cat << 'EOF' > "$RUNNER_TEMP/ExportOptions.plist"
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -111,7 +112,12 @@ jobs:
         env:
           KEY_ID: ${{ secrets.KEY_ID }}
           ISSUER_ID: ${{ secrets.ISSUER_ID }}
+          API_KEY: ${{ secrets.API_KEY }}
         run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          printf "%s\n" "$API_KEY" > "$HOME/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8"
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8"
+
           xcrun altool --upload-app \
             --type ios \
             --file "$RUNNER_TEMP/export/App.ipa" \
