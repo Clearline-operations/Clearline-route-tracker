@@ -5,8 +5,8 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-latest
-    steps:
+    runs-on: macos-latest 
+  steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
