@@ -46,7 +46,7 @@ jobs:
           KEY_ID: ${{ secrets.KEY_ID }}
           ISSUER_ID: ${{ secrets.ISSUER_ID }}
         run: |
-         xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -destination "generic/platform=iOS" -archivePath "$RUNNER_TEMP/ClearLine.xcarchive" -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic -authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" archive 
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -destination "generic/platform=iOS" -archivePath "$RUNNER_TEMP/ClearLine.xcarchive" DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" PROVISIONING_PROFILE_SPECIFIER="ClearLine App Store" archive
       - name: Export IPA
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -59,16 +59,19 @@ jobs:
           <plist version="1.0">
           <dict>
             <key>method</key>
-            <string>app-store-connect</string>
-            <key>signingStyle</key>
-            <string>automatic</string>
-            <key>teamID</key>
-            <string>${TEAM_ID}</string>
-            <key>uploadSymbols</key>
-            <true/>
-          </dict>
-          </plist>
-          EOF
+       <string>app-store-connect</string>
+       <key>signingStyle</key>
+       <string>manual</string>
+       <key>teamID</key>
+       <string>S94SLBZBSZ</string>
+       <key>provisioningProfiles</key>
+       <dict>
+       <key>com.clearlineoperations.tracker</key>
+       <string>ClearLine App Store</string>
+         </dict>
+       </dict>
+       </plist>
+       EOF
 
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/ClearLine.xcarchive" \
