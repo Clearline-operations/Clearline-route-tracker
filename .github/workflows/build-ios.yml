@@ -61,27 +61,45 @@ jobs:
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
           cp "$PP_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
 
-      - name: Force Pod targets to automatic signing
+      - name: Strip manual profiles from Pods & set on App target
         env:
           PODS_DIR: ios/App/Pods
+          APP_PBX: ios/App/App.xcodeproj/project.pbxproj
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          if [ -d "$PODS_DIR" ]; then
-            ruby -e '
-              pods_dir = ENV.fetch("PODS_DIR")
+          ruby -e '
+            pods_dir = ENV.fetch("PODS_DIR")
+            if Dir.exist?(pods_dir)
               Dir.glob(File.join(pods_dir, "**/*.{pbxproj,xcconfig}")).each do |file|
                 next unless File.file?(file)
                 text = File.read(file)
                 orig = text.dup
-                text.gsub!(/["\x27]?PROVISIONING_PROFILE_SPECIFIER(?:\[[^\]]*\])?["\x27]?\s*=\s*[^;\n]+;?/ , "")
-                text.gsub!(/["\x27]?PROVISIONING_PROFILE(?:\[[^\]]*\])?["\x27]?\s*=\s*[^;\n]+;?/ , "")
+                text.gsub!(/^\s*["\x27]?PROVISIONING_PROFILE_SPECIFIER(?:\[[^\]]*\])?["\x27]?\s*=\s*.*?;\s*$/, "")
+                text.gsub!(/^\s*["\x27]?PROVISIONING_PROFILE(?:\[[^\]]*\])?["\x27]?\s*=\s*.*?;\s*$/, "")
                 text.gsub!(/CODE_SIGN_STYLE\s*=\s*Manual;/, "CODE_SIGN_STYLE = Automatic;")
-                text.gsub!(/CODE_SIGN_IDENTITY(?:\[[^\]]*\])?\s*=\s*[^;\n]+;?/, "")
                 File.write(file, text) if text != orig
               end
-            '
-          else
-            echo "No Pods directory found; skipping Pod signing patch."
-          fi
+            end
+
+            app_pbx = ENV.fetch("APP_PBX")
+            if File.exist?(app_pbx)
+              text = File.read(app_pbx)
+              profile_name = ENV["PROVISIONING_PROFILE_NAME"]
+              team_id = ENV["TEAM_ID"]
+              if profile_name && !profile_name.empty?
+                text.gsub!(
+                  /(buildSettings = \{[^}]*?PRODUCT_BUNDLE_IDENTIFIER = com\.clearlineoperations\.tracker;)/m
+                ) do |m|
+                  block = m
+                  block = block.gsub(/PROVISIONING_PROFILE_SPECIFIER = [^;]+;/, "")
+                  block = block.gsub(/CODE_SIGN_STYLE = [^;]+;/, "")
+                  block = block.gsub(/DEVELOPMENT_TEAM = [^;]+;/, "")
+                  "#{block}\n\t\t\t\tCODE_SIGN_STYLE = Manual;\n\t\t\t\tDEVELOPMENT_TEAM = #{team_id};\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = \"#{profile_name}\";"
+                end
+                File.write(app_pbx, text)
+              end
+            end
+          '
 
       - name: Archive iOS app
         env:
@@ -95,8 +113,7 @@ jobs:
             -archivePath "$RUNNER_TEMP/ClearLine.xcarchive" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
-            PROVISIONING_PROFILE="$PROVISIONING_PROFILE_UUID"
+            CODE_SIGN_IDENTITY="Apple Distribution"
 
       - name: Export IPA
         run: |
