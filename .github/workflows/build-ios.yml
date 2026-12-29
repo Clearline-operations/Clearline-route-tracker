@@ -54,17 +54,20 @@ jobs:
           cp "$PP_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/"
 
       - name: Force Pod targets to automatic signing
+        env:
+          POD_PROJ: ios/App/Pods/Pods.xcodeproj/project.pbxproj
         run: |
-          POD_PROJ="ios/App/Pods/Pods.xcodeproj/project.pbxproj"
           if [ -f "$POD_PROJ" ]; then
             ruby -e '
-              p = ENV["POD_PROJ"]
+              p = ENV.fetch("POD_PROJ")
               s = File.read(p)
               s.gsub!(/PROVISIONING_PROFILE_SPECIFIER\s*=\s*[^;]+;/, "PROVISIONING_PROFILE_SPECIFIER = \"\";")
               s.gsub!(/PROVISIONING_PROFILE\s*=\s*[^;]+;/, "")
               s.gsub!(/CODE_SIGN_STYLE\s*=\s*Manual;/, "CODE_SIGN_STYLE = Automatic;")
               File.write(p, s)
             '
+          else
+            echo "No Pods.xcodeproj found yet; skipping Pod signing patch."
           fi
 
       - name: Archive iOS app
