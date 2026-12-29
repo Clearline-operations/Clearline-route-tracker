@@ -63,19 +63,24 @@ jobs:
 
       - name: Force Pod targets to automatic signing
         env:
-          POD_PROJ: ios/App/Pods/Pods.xcodeproj/project.pbxproj
+          PODS_DIR: ios/App/Pods
         run: |
-          if [ -f "$POD_PROJ" ]; then
+          if [ -d "$PODS_DIR" ]; then
             ruby -e '
-              p = ENV.fetch("POD_PROJ")
-              s = File.read(p)
-              s.gsub!(/PROVISIONING_PROFILE_SPECIFIER\s*=\s*[^;]+;/, "PROVISIONING_PROFILE_SPECIFIER = \"\";")
-              s.gsub!(/PROVISIONING_PROFILE\s*=\s*[^;]+;/, "")
-              s.gsub!(/CODE_SIGN_STYLE\s*=\s*Manual;/, "CODE_SIGN_STYLE = Automatic;")
-              File.write(p, s)
+              pods_dir = ENV.fetch("PODS_DIR")
+              Dir.glob(File.join(pods_dir, "**/*.{pbxproj,xcconfig}")).each do |file|
+                next unless File.file?(file)
+                text = File.read(file)
+                orig = text.dup
+                text.gsub!(/["\x27]?PROVISIONING_PROFILE_SPECIFIER(?:\[[^\]]*\])?["\x27]?\s*=\s*[^;\n]+;?/ , "")
+                text.gsub!(/["\x27]?PROVISIONING_PROFILE(?:\[[^\]]*\])?["\x27]?\s*=\s*[^;\n]+;?/ , "")
+                text.gsub!(/CODE_SIGN_STYLE\s*=\s*Manual;/, "CODE_SIGN_STYLE = Automatic;")
+                text.gsub!(/CODE_SIGN_IDENTITY(?:\[[^\]]*\])?\s*=\s*[^;\n]+;?/, "")
+                File.write(file, text) if text != orig
+              end
             '
           else
-            echo "No Pods.xcodeproj found yet; skipping Pod signing patch."
+            echo "No Pods directory found; skipping Pod signing patch."
           fi
 
       - name: Archive iOS app
