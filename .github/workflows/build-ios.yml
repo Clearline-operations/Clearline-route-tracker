@@ -23,6 +23,26 @@ jobs:
           fi
           npx cap sync ios
 
+      - name: Strip manual signing from Podfile
+        run: |
+          PODFILE="ios/App/Podfile"
+          if [ -f "$PODFILE" ] && ! grep -q "CODE_SIGNING_ALLOWED" "$PODFILE"; then
+            cat << 'EOF' >> "$PODFILE"
+
+          post_install do |installer|
+            installer.pods_project.targets.each do |target|
+              target.build_configurations.each do |config|
+                config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
+                config.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'
+                config.build_settings['PROVISIONING_PROFILE_SPECIFIER'] = ''
+                config.build_settings.delete('PROVISIONING_PROFILE')
+              end
+            end
+          end
+          EOF
+            pod install --project-directory=ios/App
+          fi
+
       - name: Enable iOS background location
         run: |
           PLIST="ios/App/App/Info.plist"
@@ -61,46 +81,6 @@ jobs:
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
           cp "$PP_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
 
-      - name: Strip manual profiles from Pods & set on App target
-        env:
-          PODS_DIR: ios/App/Pods
-          APP_PBX: ios/App/App.xcodeproj/project.pbxproj
-          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          ruby -e '
-            pods_dir = ENV.fetch("PODS_DIR")
-            if Dir.exist?(pods_dir)
-              Dir.glob(File.join(pods_dir, "**/*.{pbxproj,xcconfig}")).each do |file|
-                next unless File.file?(file)
-                text = File.read(file)
-                orig = text.dup
-                text.gsub!(/^\s*["\x27]?PROVISIONING_PROFILE_SPECIFIER(?:\[[^\]]*\])?["\x27]?\s*=\s*.*?;\s*$/, "")
-                text.gsub!(/^\s*["\x27]?PROVISIONING_PROFILE(?:\[[^\]]*\])?["\x27]?\s*=\s*.*?;\s*$/, "")
-                text.gsub!(/CODE_SIGN_STYLE\s*=\s*Manual;/, "CODE_SIGN_STYLE = Automatic;")
-                File.write(file, text) if text != orig
-              end
-            end
-
-            app_pbx = ENV.fetch("APP_PBX")
-            if File.exist?(app_pbx)
-              text = File.read(app_pbx)
-              profile_name = ENV["PROVISIONING_PROFILE_NAME"]
-              team_id = ENV["TEAM_ID"]
-              if profile_name && !profile_name.empty?
-                text.gsub!(
-                  /(buildSettings = \{[^}]*?PRODUCT_BUNDLE_IDENTIFIER = com\.clearlineoperations\.tracker;)/m
-                ) do |m|
-                  block = m
-                  block = block.gsub(/PROVISIONING_PROFILE_SPECIFIER = [^;]+;/, "")
-                  block = block.gsub(/CODE_SIGN_STYLE = [^;]+;/, "")
-                  block = block.gsub(/DEVELOPMENT_TEAM = [^;]+;/, "")
-                  "#{block}\n\t\t\t\tCODE_SIGN_STYLE = Manual;\n\t\t\t\tDEVELOPMENT_TEAM = #{team_id};\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = \"#{profile_name}\";"
-                end
-                File.write(app_pbx, text)
-              end
-            end
-          '
-
       - name: Archive iOS app
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -113,7 +93,8 @@ jobs:
             -archivePath "$RUNNER_TEMP/ClearLine.xcarchive" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="Apple Distribution"
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROVISIONING_PROFILE_NAME"
 
       - name: Export IPA
         run: |
