@@ -26,8 +26,10 @@ workflows:
         script: |
           set -e
           keychain initialize
-          echo "$IOS_CERT_BASE64" | base64 --decode > /tmp/ClearLine.p12
-          echo "$IOS_PROVISION_PROFILE_BASE64" | base64 --decode > /tmp/ClearLine.mobileprovision
+          printf '%s' "$IOS_CERT_BASE64" | tr -d '[:space:]' | base64 --decode > /tmp/ClearLine.p12
+          printf '%s' "$IOS_PROVISION_PROFILE_BASE64" | tr -d '[:space:]' | base64 --decode > /tmp/ClearLine.mobileprovision
+          test -s /tmp/ClearLine.p12
+          test -s /tmp/ClearLine.mobileprovision
           security import /tmp/ClearLine.p12 \
             -k "$HOME/Library/Keychains/build.keychain-db" \
             -P "$IOS_CERT_PASSWORD" \
