@@ -22,6 +22,43 @@ workflows:
             npx cap add ios
           fi
           npx cap sync ios
+
+          python3 - << 'EOF'
+          from pathlib import Path
+          import re
+
+          podfile = Path("ios/App/Podfile")
+          if podfile.exists():
+              text = podfile.read_text()
+              text = re.sub(r"platform :ios, ['\"][0-9.]+['\"]", "platform :ios, '15.0'", text)
+              hook = """
+          post_install do |installer|
+            installer.pods_project.targets.each do |target|
+              target.build_configurations.each do |config|
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+              end
+            end
+          end
+          """
+              if "post_install do |installer|" in text:
+                  text = re.sub(
+                      r"post_install do \|installer\|.*?end\s*$",
+                      hook.strip() + "\n",
+                      text,
+                      flags=re.S,
+                  )
+              else:
+                  text = text.rstrip() + "\n" + hook
+              podfile.write_text(text)
+
+          for pbxproj in Path("ios/App").rglob("project.pbxproj"):
+              content = pbxproj.read_text()
+              updated = re.sub(r"IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;", "IPHONEOS_DEPLOYMENT_TARGET = 15.0;", content)
+              if updated != content:
+                  pbxproj.write_text(updated)
+          EOF
+
+          (cd ios/App && pod install)
       - name: Set up keychain & Apple signing
         script: |
           set -e
@@ -63,7 +100,7 @@ workflows:
             --workspace "ios/App/App.xcworkspace" \
             --scheme "App" \
             --export-options-plist /Users/builder/export_options.plist \
-            || (echo "=== XCODEBUILD ERROR LOG ===" && tail -n 80 /tmp/xcodebuild_logs/*.log && exit 1)
+            || (echo "=== REAL XCODE ERRORS ===" && grep -E "error:|ld:|Command .* failed|ARCHIVE FAILED" /tmp/xcodebuild_logs/*.log | tail -n 30 && exit 1)
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
