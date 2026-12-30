@@ -1,0 +1,44 @@
+workflows:
+  ios-testflight:
+    name: ClearLine iOS to TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - ios_signing
+      xcode: latest
+      node: 20
+      cocoapods: default
+    scripts:
+      - name: Install npm dependencies
+        script: |
+          npm ci || npm install
+      - name: Build web app & ensure Capacitor iOS project
+        script: |
+          npm run build
+          if [ ! -d "ios/App" ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+      - name: Set up keychain and Apple signing
+        script: |
+          keychain initialize
+          echo "$IOS_CERT_BASE64" | base64 --decode > /tmp/ClearLine.p12
+          echo "$IOS_PROVISION_PROFILE_BASE64" | base64 --decode > /tmp/ClearLine.mobileprovision
+          security import /tmp/ClearLine.p12 -k "$HOME/Library/Keychains/build.keychain-db" -P "$IOS_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp /tmp/ClearLine.mobileprovision "$HOME/Library/MobileDevice/Provisioning Profiles/"
+      - name: Build & export IPA
+        script: |
+          xcode-project build-ipa \
+            --workspace "ios/App/App.xcworkspace" \
+            --scheme "App"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        api_key: $API_KEY
+        key_id: $KEY_ID
+        issuer_id: $ISSUER_ID
+        submit_to_testflight: true
