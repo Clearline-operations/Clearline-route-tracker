@@ -58,7 +58,7 @@ workflows:
           </plist>
           EOF
 
-          xcode-project use-profiles --archive-xcarchive
+          xcode-project use-profiles
           xcode-project build-ipa \
             --workspace "ios/App/App.xcworkspace" \
             --scheme "App" \
