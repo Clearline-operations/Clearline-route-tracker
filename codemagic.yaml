@@ -12,27 +12,55 @@ workflows:
     scripts:
       - name: Install npm dependencies
         script: |
+          set -e
           npm ci || npm install
-      - name: Build web app & ensure Capacitor iOS project
+      - name: Build web app & sync Capacitor iOS
         script: |
+          set -e
           npm run build
           if [ ! -d "ios/App" ]; then
             npx cap add ios
           fi
           npx cap sync ios
-      - name: Set up keychain and Apple signing
+      - name: Set up keychain & Apple signing
         script: |
+          set -e
           keychain initialize
           echo "$IOS_CERT_BASE64" | base64 --decode > /tmp/ClearLine.p12
           echo "$IOS_PROVISION_PROFILE_BASE64" | base64 --decode > /tmp/ClearLine.mobileprovision
-          security import /tmp/ClearLine.p12 -k "$HOME/Library/Keychains/build.keychain-db" -P "$IOS_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security import /tmp/ClearLine.p12 \
+            -k "$HOME/Library/Keychains/build.keychain-db" \
+            -P "$IOS_CERT_PASSWORD" \
+            -T /usr/bin/codesign \
+            -T /usr/bin/security
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
           cp /tmp/ClearLine.mobileprovision "$HOME/Library/MobileDevice/Provisioning Profiles/"
-      - name: Build & export IPA
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$HOME/Library/Keychains/build.keychain-db" || true
+      - name: Create export options & build IPA
         script: |
+          set -e
+          cat << EOF > /Users/builder/export_options.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>${APPLE_TEAM_ID}</string>
+            <key>uploadSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          xcode-project use-profiles --archive-xcarchive
           xcode-project build-ipa \
             --workspace "ios/App/App.xcworkspace" \
-            --scheme "App"
+            --scheme "App" \
+            --export-options-plist /Users/builder/export_options.plist
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
