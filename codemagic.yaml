@@ -26,10 +26,15 @@ workflows:
         script: |
           set -e
           keychain initialize
-          printf '%s' "$IOS_CERT_BASE64" | tr -d '[:space:]' | base64 --decode > /tmp/ClearLine.p12
-          printf '%s' "$IOS_PROVISION_PROFILE_BASE64" | tr -d '[:space:]' | base64 --decode > /tmp/ClearLine.mobileprovision
-          test -s /tmp/ClearLine.p12
-          test -s /tmp/ClearLine.mobileprovision
+
+          echo "IOS_CERT_BASE64 length: ${#IOS_CERT_BASE64}"
+          python3 -c 'import base64, os, re; s = re.sub(r"\s+", "", os.environ.get("IOS_CERT_BASE64", "")); assert s, "IOS_CERT_BASE64 is empty"; open("/tmp/ClearLine.p12", "wb").write(base64.b64decode(s, validate=True))'
+          ls -lh /tmp/ClearLine.p12
+
+          echo "IOS_PROVISION_PROFILE_BASE64 length: ${#IOS_PROVISION_PROFILE_BASE64}"
+          python3 -c 'import base64, os, re; s = re.sub(r"\s+", "", os.environ.get("IOS_PROVISION_PROFILE_BASE64", "")); assert s, "IOS_PROVISION_PROFILE_BASE64 is empty"; open("/tmp/ClearLine.mobileprovision", "wb").write(base64.b64decode(s, validate=True))'
+          ls -lh /tmp/ClearLine.mobileprovision
+
           security import /tmp/ClearLine.p12 \
             -k "$HOME/Library/Keychains/build.keychain-db" \
             -P "$IOS_CERT_PASSWORD" \
