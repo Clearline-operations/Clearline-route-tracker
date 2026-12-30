@@ -62,7 +62,8 @@ workflows:
           xcode-project build-ipa \
             --workspace "ios/App/App.xcworkspace" \
             --scheme "App" \
-            --export-options-plist /Users/builder/export_options.plist
+            --export-options-plist /Users/builder/export_options.plist \
+            || (echo "=== XCODEBUILD ERROR LOG ===" && tail -n 80 /tmp/xcodebuild_logs/*.log && exit 1)
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
