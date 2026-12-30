@@ -14,10 +14,10 @@ workflows:
         script: |
           set -e
           npm ci || npm install
-      - name: Build web app & sync Capacitor iOS
+      - name: Verify web assets & sync Capacitor iOS
         script: |
           set -e
-          npm run build
+          test -d "www"
           if [ ! -d "ios/App" ]; then
             npx cap add ios
           fi
